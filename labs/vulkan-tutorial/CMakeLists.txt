@@ -8,7 +8,7 @@ find_package(tinyobjloader CONFIG REQUIRED)
 find_path(STB_INCLUDE_DIR stb_image.h PATH_SUFFIXES stb REQUIRED)
 
 add_executable(vulkan_lab src/main.cpp)
-target_compile_features(vulkan_lab PRIVATE cxx_std_17)
+target_compile_features(vulkan_lab PRIVATE cxx_std_20)
 target_include_directories(vulkan_lab PRIVATE "${STB_INCLUDE_DIR}")
 target_link_libraries(vulkan_lab PRIVATE Vulkan::Vulkan glfw glm::glm tinyobjloader::tinyobjloader)
 
