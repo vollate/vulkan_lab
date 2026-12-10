@@ -1,6 +1,6 @@
 #include "triangle.hpp"
 
-#define GLFW_INCLUDE_VULKAN
+#define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
 #include <algorithm>
@@ -10,19 +10,16 @@
 #include <cstring>
 #include <format>
 #include <iostream>
-#include <numeric>
+#include <set>
 #include <stdexcept>
 #include <vector>
 
 namespace {
-std::vector<VkExtensionProperties> get_support_vulkan_extensions() {
-  uint32_t count = 0;
-  vkEnumerateInstanceExtensionProperties(nullptr, &count, nullptr);
-  std::vector<VkExtensionProperties> extensions(count);
-  vkEnumerateInstanceExtensionProperties(nullptr, &count, extensions.data());
-  std::cout << "device avaiable extensions:\n";
+std::vector<vk::ExtensionProperties> get_support_vulkan_extensions() {
+  auto extensions = vk::enumerateInstanceExtensionProperties();
+  std::cout << "Available Vulkan instance extensions:\n";
   for (const auto &extension : extensions) {
-    std::cout << '\t' << extension.extensionName << "\tversion:\t"
+    std::cout << '\t' << extension.extensionName.data() << "\tversion:\t"
               << extension.specVersion << '\n';
   }
   return extensions;
@@ -38,35 +35,22 @@ constexpr bool enable_validation_layers = true;
 #endif
 
 bool check_validation_layer_support() {
-  uint32_t layer_count = 0;
-  if (vkEnumerateInstanceLayerProperties(&layer_count, nullptr) != VK_SUCCESS) {
-    return false;
-  }
-
-  std::vector<VkLayerProperties> available_layers(layer_count);
-  if (vkEnumerateInstanceLayerProperties(
-          &layer_count, available_layers.data()) != VK_SUCCESS) {
-    return false;
-  }
-
-  for (const auto layer_name : validation_layers) {
-    if (available_layers.end() ==
-        std::find_if(available_layers.begin(), available_layers.end(),
-                     [layer_name](const auto &properity) {
-                       return 0 == std::strcmp(layer_name, properity.layerName);
-                     })) {
+  const auto available_layers = vk::enumerateInstanceLayerProperties();
+  for (const char *layer_name : validation_layers) {
+    if (!std::ranges::any_of(available_layers, [layer_name](const auto &layer) {
+          return std::strcmp(layer_name, layer.layerName.data()) == 0;
+        })) {
       return false;
     }
   }
   return true;
 }
 
-bool has_extension(const std::vector<VkExtensionProperties> &extensions,
+bool has_extension(const std::vector<vk::ExtensionProperties> &extensions,
                    const char *name) {
-  return std::ranges::any_of(
-      extensions, [name](const VkExtensionProperties &extension) {
-        return std::strcmp(name, extension.extensionName) == 0;
-      });
+  return std::ranges::any_of(extensions, [name](const auto &extension) {
+    return std::strcmp(name, extension.extensionName.data()) == 0;
+  });
 }
 
 std::vector<const char *> get_required_instance_extensions() {
@@ -104,37 +88,16 @@ std::vector<const char *> get_required_instance_extensions() {
 }
 
 std::vector<const char *>
-get_required_device_extensions(VkPhysicalDevice device) {
+get_required_device_extensions(vk::PhysicalDevice device) {
   // Use the extension name directly; its macro lives in the beta header.
   constexpr const char *portability_subset = "VK_KHR_portability_subset";
+  const auto supported_extensions = device.enumerateDeviceExtensionProperties();
 
-  while (true) {
-    uint32_t count = 0;
-    if (vkEnumerateDeviceExtensionProperties(device, nullptr, &count, nullptr) !=
-        VK_SUCCESS) {
-      throw std::runtime_error("Failed to enumerate Vulkan device extensions");
-    }
-    if (count == 0) {
-      return {};
-    }
-
-    std::vector<VkExtensionProperties> supported_extensions(count);
-    const VkResult result = vkEnumerateDeviceExtensionProperties(
-        device, nullptr, &count, supported_extensions.data());
-    if (result == VK_INCOMPLETE) {
-      continue;
-    }
-    if (result != VK_SUCCESS) {
-      throw std::runtime_error("Failed to enumerate Vulkan device extensions");
-    }
-    supported_extensions.resize(count);
-
-    // Vulkan requires this device extension to be enabled if advertised.
-    if (has_extension(supported_extensions, portability_subset)) {
-      return {portability_subset};
-    }
-    return {};
+  // Vulkan requires this device extension to be enabled if advertised.
+  if (has_extension(supported_extensions, portability_subset)) {
+    return {portability_subset};
   }
+  return {};
 }
 
 VKAPI_ATTR VkBool32 VKAPI_CALL debug_callback(
@@ -145,43 +108,19 @@ VKAPI_ATTR VkBool32 VKAPI_CALL debug_callback(
   return VK_FALSE;
 }
 
-VkDebugUtilsMessengerCreateInfoEXT make_debug_messenger_create_info() {
-  VkDebugUtilsMessengerCreateInfoEXT create_info{};
-  create_info.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT;
+vk::DebugUtilsMessengerCreateInfoEXT make_debug_messenger_create_info() {
+  using Severity = vk::DebugUtilsMessageSeverityFlagBitsEXT;
+  using Type = vk::DebugUtilsMessageTypeFlagBitsEXT;
+
+  vk::DebugUtilsMessengerCreateInfoEXT create_info{};
   create_info.messageSeverity =
-      VK_DEBUG_UTILS_MESSAGE_SEVERITY_VERBOSE_BIT_EXT |
-      VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT |
-      VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
-  create_info.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT |
-                            VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
-                            VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
-  create_info.pfnUserCallback = debug_callback;
+      Severity::eVerbose | Severity::eWarning | Severity::eError;
+  create_info.messageType =
+      Type::eGeneral | Type::eValidation | Type::ePerformance;
+  // The loader invokes this callback through the C ABI.
+  create_info.pfnUserCallback =
+      reinterpret_cast<decltype(create_info.pfnUserCallback)>(debug_callback);
   return create_info;
-}
-
-QueueFamilyIndices find_queue_family(VkPhysicalDevice device) {
-  QueueFamilyIndices indices;
-
-  uint32_t queue_family_count = 0;
-  vkGetPhysicalDeviceQueueFamilyProperties(device, &queue_family_count,
-                                           nullptr);
-
-  std::vector<VkQueueFamilyProperties> queue_families(queue_family_count);
-  vkGetPhysicalDeviceQueueFamilyProperties(device, &queue_family_count,
-                                           queue_families.data());
-
-  auto it = std::ranges::find_if(queue_families, [](const auto &q) {
-    return q.queueFlags & VK_QUEUE_GRAPHICS_BIT;
-  });
-
-  if (it != queue_families.end()) {
-    indices.graphics_family_ = std::distance(queue_families.begin(), it);
-  }
-  return indices;
-}
-
-bool is_device_suitable(VkPhysicalDevice device) {
-  return find_queue_family(device).is_complete();
 }
 
 } // namespace
@@ -235,6 +174,7 @@ void HelloTriangleApplication::init_window() {
 void HelloTriangleApplication::init_vulkan() {
   create_instance();
   setup_debug_messenger();
+  create_surface();
   pick_physical_debice();
   create_logical_device();
 }
@@ -244,21 +184,19 @@ void HelloTriangleApplication::create_instance() {
     throw std::runtime_error("validation layers requested, but not available!");
   }
 
-  VkApplicationInfo app_info{};
-  app_info.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
+  vk::ApplicationInfo app_info{};
   app_info.pApplicationName = "Hello Triangle";
   app_info.applicationVersion = VK_MAKE_VERSION(1, 0, 0);
   app_info.pEngineName = "No Engine";
   app_info.engineVersion = VK_MAKE_VERSION(1, 0, 0);
   app_info.apiVersion = VK_API_VERSION_1_0;
 
-  VkInstanceCreateInfo create_info{};
-  create_info.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
+  vk::InstanceCreateInfo create_info{};
   create_info.pApplicationInfo = &app_info;
 
   const auto extensions = get_required_instance_extensions();
 #ifdef __APPLE__
-  create_info.flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
+  create_info.flags |= vk::InstanceCreateFlagBits::eEnumeratePortabilityKHR;
 #endif
   create_info.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
   create_info.ppEnabledExtensionNames = extensions.data();
@@ -272,9 +210,11 @@ void HelloTriangleApplication::create_instance() {
     create_info.pNext = &debug_create_info;
   }
 
-  VkInstance instance = VK_NULL_HANDLE;
-  if (vkCreateInstance(&create_info, nullptr, &instance) != VK_SUCCESS) {
-    throw std::runtime_error("failed to create vulkan instance");
+  vk::Instance instance{};
+  const auto result = vk::createInstance(&create_info, nullptr, &instance);
+  if (result != vk::Result::eSuccess) {
+    throw std::runtime_error(std::format("Failed to create Vulkan instance: {}",
+                                         vk::to_string(result)));
   }
   instance_ = instance;
 }
@@ -286,28 +226,30 @@ void HelloTriangleApplication::setup_debug_messenger() {
 
   const auto create_info = make_debug_messenger_create_info();
 
-  // This messenger covers calls between instance creation and destruction.
+  // Resolve the extension entry point at runtime rather than linking it.
   const auto create_messenger =
       reinterpret_cast<PFN_vkCreateDebugUtilsMessengerEXT>(
-          vkGetInstanceProcAddr(instance_, "vkCreateDebugUtilsMessengerEXT"));
-  VkDebugUtilsMessengerEXT messenger = VK_NULL_HANDLE;
-  if (!create_messenger || create_messenger(instance_, &create_info, nullptr,
-                                            &messenger) != VK_SUCCESS) {
-    throw std::runtime_error("Failed to create Vulkan debug messenger");
+          instance_.getProcAddr("vkCreateDebugUtilsMessengerEXT"));
+  if (!create_messenger) {
+    throw std::runtime_error("Vulkan debug messenger creation is unavailable");
   }
-  debug_messenger_ = messenger;
+
+  const VkDebugUtilsMessengerCreateInfoEXT &raw_info = create_info;
+  VkDebugUtilsMessengerEXT messenger{};
+  const auto result = static_cast<vk::Result>(create_messenger(
+      static_cast<VkInstance>(instance_), &raw_info, nullptr, &messenger));
+  if (result != vk::Result::eSuccess) {
+    throw std::runtime_error(std::format(
+        "Failed to create Vulkan debug messenger: {}", vk::to_string(result)));
+  }
+  debug_messenger_ = vk::DebugUtilsMessengerEXT{messenger};
 }
 
 void HelloTriangleApplication::pick_physical_debice() {
-
-  uint32_t device_count = 0;
-  vkEnumeratePhysicalDevices(instance_, &device_count, nullptr);
-  if (0 == device_count) {
+  const auto devices = instance_.enumeratePhysicalDevices();
+  if (devices.empty()) {
     throw std::runtime_error("no GPUs support vulkan");
   }
-
-  std::vector<VkPhysicalDevice> devices(device_count);
-  vkEnumeratePhysicalDevices(instance_, &device_count, devices.data());
 
   for (const auto &device : devices) {
     if (is_device_suitable(device)) {
@@ -316,7 +258,7 @@ void HelloTriangleApplication::pick_physical_debice() {
     }
   }
 
-  if (physical_device_ == VK_NULL_HANDLE) {
+  if (!physical_device_) {
     throw std::runtime_error("failed to find a suitable GPU!");
   }
 }
@@ -324,33 +266,43 @@ void HelloTriangleApplication::pick_physical_debice() {
 void HelloTriangleApplication::create_logical_device() {
   QueueFamilyIndices indices = find_queue_family(physical_device_);
 
-  VkDeviceQueueCreateInfo queue_create_info{};
-  queue_create_info.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
-  queue_create_info.queueFamilyIndex = indices.graphics_family_.value();
-  queue_create_info.queueCount = 1;
-  float queuePriority = 1.0f;
-  queue_create_info.pQueuePriorities = &queuePriority;
+  std::vector<vk::DeviceQueueCreateInfo> queue_create_infos;
+  std::set<uint32_t> unique_queue_families = {indices.graphics_family_.value(),
+                                             indices.present_family_.value()};
 
-  VkPhysicalDeviceFeatures device_features{};
+  float queue_priority = 1.0f;
+  for (uint32_t queue_family : unique_queue_families) {
+    vk::DeviceQueueCreateInfo queue_create_info{};
+    queue_create_info.queueFamilyIndex = queue_family;
+    queue_create_info.queueCount = 1;
+    queue_create_info.pQueuePriorities = &queue_priority;
+    queue_create_infos.push_back(queue_create_info);
+  }
+
+  vk::PhysicalDeviceFeatures device_features{};
   const auto extensions = get_required_device_extensions(physical_device_);
 
-  VkDeviceCreateInfo create_info{};
-  create_info.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
-  create_info.pQueueCreateInfos = &queue_create_info;
-  create_info.queueCreateInfoCount = 1;
+  vk::DeviceCreateInfo create_info{};
+  create_info.pQueueCreateInfos = queue_create_infos.data();
+  create_info.queueCreateInfoCount =
+      static_cast<uint32_t>(queue_create_infos.size());
 
   create_info.pEnabledFeatures = &device_features;
   create_info.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
   create_info.ppEnabledExtensionNames = extensions.data();
   // Validation layers are enabled on the instance, not on the device.
 
-  if (vkCreateDevice(physical_device_, &create_info, nullptr, &device_) !=
-      VK_SUCCESS) {
-    throw std::runtime_error("failed to create logical device!");
+  vk::Device device{};
+  const auto result =
+      physical_device_.createDevice(&create_info, nullptr, &device);
+  if (result != vk::Result::eSuccess) {
+    throw std::runtime_error(std::format("Failed to create logical device: {}",
+                                         vk::to_string(result)));
   }
+  device_ = device;
 
-  vkGetDeviceQueue(device_, indices.graphics_family_.value(), 0,
-                   &graphics_queue_);
+  graphics_queue_ = device_.getQueue(indices.graphics_family_.value(), 0);
+  present_queue_ = device_.getQueue(indices.present_family_.value(), 0);
 }
 
 void HelloTriangleApplication::main_looop() {
@@ -360,18 +312,24 @@ void HelloTriangleApplication::main_looop() {
 }
 
 void HelloTriangleApplication::cleanup() {
-  vkDestroyDevice(device_, nullptr);
-  if (debug_messenger_ != VK_NULL_HANDLE) {
+  if (device_) {
+    device_.destroy();
+  }
+  if (surface_) {
+    instance_.destroySurfaceKHR(surface_);
+  }
+  if (debug_messenger_) {
     const auto destroy_messenger =
         reinterpret_cast<PFN_vkDestroyDebugUtilsMessengerEXT>(
-            vkGetInstanceProcAddr(instance_,
-                                  "vkDestroyDebugUtilsMessengerEXT"));
+            instance_.getProcAddr("vkDestroyDebugUtilsMessengerEXT"));
     if (destroy_messenger) {
-      destroy_messenger(instance_, debug_messenger_, nullptr);
+      destroy_messenger(static_cast<VkInstance>(instance_),
+                        static_cast<VkDebugUtilsMessengerEXT>(debug_messenger_),
+                        nullptr);
     }
   }
-  if (instance_ != VK_NULL_HANDLE) {
-    vkDestroyInstance(instance_, nullptr);
+  if (instance_) {
+    instance_.destroy();
   }
 
   glfwDestroyWindow(window_);
