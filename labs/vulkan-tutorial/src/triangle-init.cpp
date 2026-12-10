@@ -10,6 +10,7 @@
 #include <cstring>
 #include <format>
 #include <iostream>
+#include <numeric>
 #include <stdexcept>
 #include <vector>
 
@@ -112,6 +113,32 @@ VkDebugUtilsMessengerCreateInfoEXT make_debug_messenger_create_info() {
   create_info.pfnUserCallback = debug_callback;
   return create_info;
 }
+
+QueueFamilyIndices find_queue_family(VkPhysicalDevice device) {
+  QueueFamilyIndices indices;
+
+  uint32_t queue_family_count = 0;
+  vkGetPhysicalDeviceQueueFamilyProperties(device, &queue_family_count,
+                                           nullptr);
+
+  std::vector<VkQueueFamilyProperties> queue_families(queue_family_count);
+  vkGetPhysicalDeviceQueueFamilyProperties(device, &queue_family_count,
+                                           queue_families.data());
+
+  auto it = std::ranges::find_if(queue_families, [](const auto &q) {
+    return q.queueFlags & VK_QUEUE_GRAPHICS_BIT;
+  });
+
+  if (it != queue_families.end()) {
+    indices.graphics_family_ = std::distance(queue_families.begin(), it);
+  }
+  return indices;
+}
+
+bool is_device_suitable(VkPhysicalDevice device) {
+  return find_queue_family(device).is_complete();
+}
+
 } // namespace
 
 void HelloTriangleApplication::run() {
@@ -163,6 +190,7 @@ void HelloTriangleApplication::init_window() {
 void HelloTriangleApplication::init_vulkan() {
   create_instance();
   setup_debug_messenger();
+  pick_physical_debice();
 }
 
 void HelloTriangleApplication::create_instance() {
@@ -222,6 +250,29 @@ void HelloTriangleApplication::setup_debug_messenger() {
     throw std::runtime_error("Failed to create Vulkan debug messenger");
   }
   debug_messenger_ = messenger;
+}
+
+void HelloTriangleApplication::pick_physical_debice() {
+
+  uint32_t device_count = 0;
+  vkEnumeratePhysicalDevices(instance_, &device_count, nullptr);
+  if (0 == device_count) {
+    throw std::runtime_error("no GPUs support vulkan");
+  }
+
+  std::vector<VkPhysicalDevice> devices(device_count);
+  vkEnumeratePhysicalDevices(instance_, &device_count, devices.data());
+
+  for (const auto &device : devices) {
+    if (is_device_suitable(device)) {
+      physical_device_ = device;
+      break;
+    }
+  }
+
+  if (physical_device_ == VK_NULL_HANDLE) {
+    throw std::runtime_error("failed to find a suitable GPU!");
+  }
 }
 
 void HelloTriangleApplication::main_looop() {

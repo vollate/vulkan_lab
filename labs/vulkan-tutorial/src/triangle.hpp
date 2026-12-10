@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <vulkan/vulkan_core.h>
 
 struct GLFWwindow;
@@ -13,10 +14,17 @@ private:
   void init_vulkan();
   void create_instance();
   void setup_debug_messenger();
+  void pick_physical_debice();
   void main_looop();
   void cleanup();
 
   GLFWwindow *window_ = nullptr;
   VkInstance instance_ = VK_NULL_HANDLE;
   VkDebugUtilsMessengerEXT debug_messenger_ = VK_NULL_HANDLE;
+  VkPhysicalDevice physical_device_ = VK_NULL_HANDLE;
+};
+
+struct QueueFamilyIndices {
+  std::optional<uint32_t> graphics_family_;
+  bool is_complete() { return graphics_family_.has_value(); }
 };
