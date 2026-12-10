@@ -15,7 +15,7 @@ cd vulkan_lab
 
 ## 运行实验
 
-在项目根目录运行 `nix develop` 进入 x86_64 Linux 开发环境；如果已启用 direnv shell hook，也可以用 `direnv allow`。Vulkan 驱动使用系统配置。
+在项目根目录运行 `nix develop` 进入开发环境，支持 x86_64 Linux 和 Apple Silicon macOS；如果已启用 direnv shell hook，也可以用 `direnv allow`。Linux 使用系统 Vulkan 驱动，macOS 使用 Nix 提供的 MoltenVK。
 
 ```sh
 cd labs/vulkan-tutorial
@@ -23,4 +23,8 @@ cmake -B build
 cmake --build build
 ```
 
-第二条 CMake 命令会编译并运行程序；关窗后返回终端。只编译不启动可用 `cmake --build build --target vulkan_lab`。学到着色器时，在 `shaders/` 添加 `shader.vert`、`shader.frag` 或 `shader.comp`，构建时会自动编译为 SPIR-V。双语教程的本地浏览方式见[教程说明](VulkanTutorial/README.zh-CN.md)。
+CMake 使用 Makefiles 或 Ninja 时会生成 `build/compile_commands.json`，供 clice、clangd 等工具使用。第二条 CMake 命令会编译并运行程序；关窗后返回终端。只编译不启动可用 `cmake --build build --target vulkan_lab`。学到着色器时，在 `shaders/` 添加 `shader.vert`、`shader.frag` 或 `shader.comp`，构建时会自动编译为 SPIR-V。双语教程的本地浏览方式见[教程说明](VulkanTutorial/README.zh-CN.md)。
+
+在 macOS 上，如果 `LDFLAGS` 引入了 Homebrew LLVM 的 `libunwind`，请在 Nix 环境中用 `env -u LDFLAGS cmake --fresh -S . -B build` 重新配置，清除缓存的链接参数及旧的 Vulkan 库路径。
+
+如果编辑器使用 clice，仓库根目录的 `clice.toml` 会指向实验的编译数据库。先配置 CMake，再从仓库根目录运行 `nix develop --command nvim labs/vulkan-tutorial/src/main.cpp`，让 clice 查询编译器时继承 Nix 环境。

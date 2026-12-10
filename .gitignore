@@ -14,6 +14,7 @@ CMakeUserPresets.json
 *.spv
 
 # Editor caches
+/.clice/
 .cache/
 .idea/
 *.swp

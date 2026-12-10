@@ -1,13 +1,15 @@
 cmake_minimum_required(VERSION 3.20)
 project(vulkan_lab LANGUAGES CXX)
 
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
 find_package(Vulkan REQUIRED)
 find_package(glfw3 CONFIG REQUIRED)
 find_package(glm CONFIG REQUIRED)
 find_package(tinyobjloader CONFIG REQUIRED)
 find_path(STB_INCLUDE_DIR stb_image.h PATH_SUFFIXES stb REQUIRED)
 
-add_executable(vulkan_lab src/main.cpp)
+add_executable(vulkan_lab src/main.cpp src/triangle.cpp)
 target_compile_features(vulkan_lab PRIVATE cxx_std_20)
 target_include_directories(vulkan_lab PRIVATE "${STB_INCLUDE_DIR}")
 target_link_libraries(vulkan_lab PRIVATE Vulkan::Vulkan glfw glm::glm tinyobjloader::tinyobjloader)
