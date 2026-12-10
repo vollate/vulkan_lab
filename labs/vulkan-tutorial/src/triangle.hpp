@@ -15,6 +15,7 @@ private:
   void create_instance();
   void setup_debug_messenger();
   void pick_physical_debice();
+  void create_logical_device();
   void main_looop();
   void cleanup();
 
@@ -22,6 +23,8 @@ private:
   VkInstance instance_ = VK_NULL_HANDLE;
   VkDebugUtilsMessengerEXT debug_messenger_ = VK_NULL_HANDLE;
   VkPhysicalDevice physical_device_ = VK_NULL_HANDLE;
+  VkDevice device_ = VK_NULL_HANDLE;
+  VkQueue graphics_queue_ = VK_NULL_HANDLE;
 };
 
 struct QueueFamilyIndices {
