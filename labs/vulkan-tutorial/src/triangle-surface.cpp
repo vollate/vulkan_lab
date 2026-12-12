@@ -3,11 +3,23 @@
 #define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
 
+#include <algorithm>
 #include <format>
 #include <stdexcept>
+#include <string_view>
+
+namespace {
+bool check_device_extension_support(vk::PhysicalDevice device) {
+  const auto extensions = device.enumerateDeviceExtensionProperties();
+  return std::ranges::any_of(extensions, [](const auto &extension) {
+    return std::string_view{extension.extensionName.data()} ==
+           vk::KHRSwapchainExtensionName;
+  });
+}
+} // namespace
 
 QueueFamilyIndices
-HelloTriangleApplication::find_queue_family(vk::PhysicalDevice device) {
+HelloTriangleApplication::find_queue_family(vk::PhysicalDevice device) const {
   QueueFamilyIndices indices;
   const auto queue_families = device.getQueueFamilyProperties();
 
@@ -20,8 +32,8 @@ HelloTriangleApplication::find_queue_family(vk::PhysicalDevice device) {
     const auto result =
         device.getSurfaceSupportKHR(i, surface_, &present_support);
     if (result != vk::Result::eSuccess) {
-      throw std::runtime_error(std::format("Failed to query surface support: {}",
-                                           vk::to_string(result)));
+      throw std::runtime_error(std::format(
+          "Failed to query surface support: {}", vk::to_string(result)));
     }
 
     if (present_support) {
@@ -36,8 +48,19 @@ HelloTriangleApplication::find_queue_family(vk::PhysicalDevice device) {
   return indices;
 }
 
-bool HelloTriangleApplication::is_device_suitable(vk::PhysicalDevice device) {
-  return find_queue_family(device).is_complete();
+bool HelloTriangleApplication::is_device_suitable(
+    vk::PhysicalDevice device, const QueueFamilyIndices &indices) const {
+  if (!indices.is_complete() || !check_device_extension_support(device)) {
+    return false;
+  }
+  return query_swap_chain_support(device).is_adequate();
+}
+
+SwapChainSupportDetails HelloTriangleApplication::query_swap_chain_support(
+    vk::PhysicalDevice device) const {
+  return {device.getSurfaceCapabilitiesKHR(surface_),
+          device.getSurfaceFormatsKHR(surface_),
+          device.getSurfacePresentModesKHR(surface_)};
 }
 
 void HelloTriangleApplication::create_surface() {

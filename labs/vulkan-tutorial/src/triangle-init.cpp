@@ -93,11 +93,12 @@ get_required_device_extensions(vk::PhysicalDevice device) {
   constexpr const char *portability_subset = "VK_KHR_portability_subset";
   const auto supported_extensions = device.enumerateDeviceExtensionProperties();
 
+  std::vector<const char *> extensions{vk::KHRSwapchainExtensionName};
   // Vulkan requires this device extension to be enabled if advertised.
   if (has_extension(supported_extensions, portability_subset)) {
-    return {portability_subset};
+    extensions.push_back(portability_subset);
   }
-  return {};
+  return extensions;
 }
 
 VKAPI_ATTR VkBool32 VKAPI_CALL debug_callback(
@@ -175,8 +176,10 @@ void HelloTriangleApplication::init_vulkan() {
   create_instance();
   setup_debug_messenger();
   create_surface();
-  pick_physical_debice();
+  pick_physical_device();
   create_logical_device();
+  create_swap_chain();
+  create_image_views();
 }
 
 void HelloTriangleApplication::create_instance() {
@@ -245,15 +248,17 @@ void HelloTriangleApplication::setup_debug_messenger() {
   debug_messenger_ = vk::DebugUtilsMessengerEXT{messenger};
 }
 
-void HelloTriangleApplication::pick_physical_debice() {
+void HelloTriangleApplication::pick_physical_device() {
   const auto devices = instance_.enumeratePhysicalDevices();
   if (devices.empty()) {
     throw std::runtime_error("no GPUs support vulkan");
   }
 
   for (const auto &device : devices) {
-    if (is_device_suitable(device)) {
+    const auto indices = find_queue_family(device);
+    if (is_device_suitable(device, indices)) {
       physical_device_ = device;
+      queue_families_ = indices;
       break;
     }
   }
@@ -264,11 +269,11 @@ void HelloTriangleApplication::pick_physical_debice() {
 }
 
 void HelloTriangleApplication::create_logical_device() {
-  QueueFamilyIndices indices = find_queue_family(physical_device_);
-
+  const auto graphics_family = queue_families_.graphics_family_.value();
+  const auto present_family = queue_families_.present_family_.value();
+  const std::set<uint32_t> unique_queue_families{graphics_family,
+                                                 present_family};
   std::vector<vk::DeviceQueueCreateInfo> queue_create_infos;
-  std::set<uint32_t> unique_queue_families = {indices.graphics_family_.value(),
-                                             indices.present_family_.value()};
 
   float queue_priority = 1.0f;
   for (uint32_t queue_family : unique_queue_families) {
@@ -301,8 +306,8 @@ void HelloTriangleApplication::create_logical_device() {
   }
   device_ = device;
 
-  graphics_queue_ = device_.getQueue(indices.graphics_family_.value(), 0);
-  present_queue_ = device_.getQueue(indices.present_family_.value(), 0);
+  graphics_queue_ = device_.getQueue(graphics_family, 0);
+  present_queue_ = device_.getQueue(present_family, 0);
 }
 
 void HelloTriangleApplication::main_looop() {
@@ -313,6 +318,7 @@ void HelloTriangleApplication::main_looop() {
 
 void HelloTriangleApplication::cleanup() {
   if (device_) {
+    cleanup_swap_chain();
     device_.destroy();
   }
   if (surface_) {
