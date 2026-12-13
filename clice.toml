@@ -1,6 +1,6 @@
-# The lab's CMake build is nested below the editor workspace root.
+# Each lab generates a compile database in its own build directory.
 [[rules]]
-compile_commands = ["labs/vulkan-tutorial/build"]
+compile_commands = ["labs/vulkan-tutorial/build", "labs/vulkan-compute/build"]
 
 # Use the standard LSP token name for C++ data members.
 [semantic_tokens.kinds]

@@ -1,0 +1,25 @@
+#version 450
+
+// 特化常量 0 由 C++ 在创建管线时指定，Y、Z 维默认都是 1。
+layout(local_size_x_id = 0) in;
+
+layout(std430, set = 0, binding = 0) readonly buffer InputA {
+    float a[];
+};
+
+layout(std430, set = 0, binding = 1) readonly buffer InputB {
+    float b[];
+};
+
+layout(std430, set = 0, binding = 2) writeonly buffer OutputC {
+    float c[];
+};
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    // dispatch 按整组派发，最后一组可能有部分调用超出数组范围。
+    if (i >= c.length()) {
+        return;
+    }
+    c[i] = a[i] + b[i];
+}
