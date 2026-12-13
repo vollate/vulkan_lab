@@ -10,7 +10,8 @@ find_package(tinyobjloader CONFIG REQUIRED)
 find_path(STB_INCLUDE_DIR stb_image.h PATH_SUFFIXES stb REQUIRED)
 
 add_executable(vulkan_lab src/main.cpp src/triangle-init.cpp
-                          src/triangle-surface.cpp src/triangle-swapchain.cpp)
+                          src/triangle-surface.cpp src/triangle-swapchain.cpp
+                          src/triangle-pipeline.cpp)
 target_compile_features(vulkan_lab PRIVATE cxx_std_20)
 target_include_directories(vulkan_lab PRIVATE "${STB_INCLUDE_DIR}")
 target_link_libraries(vulkan_lab PRIVATE Vulkan::Vulkan glfw glm::glm
@@ -50,9 +51,11 @@ configure_file("${tutorial}/resources/viking_room.obj" models/viking_room.obj
 configure_file("${tutorial}/resources/viking_room.png" textures/viking_room.png
                COPYONLY)
 
+# The Nix shell may supply a launcher to make host Vulkan drivers visible.
+set(run_launcher "$ENV{VULKAN_LAB_RUN_LAUNCHER}")
 add_custom_target(
   run ALL
-  COMMAND "$<TARGET_FILE:vulkan_lab>"
+  COMMAND ${run_launcher} "$<TARGET_FILE:vulkan_lab>"
   DEPENDS vulkan_lab
   WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
   USES_TERMINAL VERBATIM)

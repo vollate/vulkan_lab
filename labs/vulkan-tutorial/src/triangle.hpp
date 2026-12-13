@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <optional>
 #include <vector>
 #include <vulkan/vulkan.hpp>
@@ -56,6 +57,9 @@ private:
   void create_logical_device();
   void create_swap_chain();
   void create_image_views();
+  void create_graphics_pipeline();
+  vk::UniqueShaderModule
+  create_shader_module(const std::vector<uint32_t> &code) const;
 
   void main_looop();
   void cleanup_swap_chain();

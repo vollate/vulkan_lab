@@ -25,11 +25,22 @@
           };
       };
 
-      mkDevShell = pkgs: pkgs.mkShell {
+      mkDevShell = pkgs:
+        let
+          isLinux = pkgs.stdenv.hostPlatform.isLinux;
+          vulkanHostRun = pkgs.writeShellScriptBin "vulkan-host-run" ''
+            # Arch's Vulkan ICDs and their dependencies live outside the Nix store.
+            # Expose them only to the program being launched.
+            if [ -e /etc/arch-release ]; then
+              export LD_LIBRARY_PATH="/usr/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+            fi
+            exec "$@"
+          '';
+        in pkgs.mkShell {
         # mkShell's stdenv provides the C and C++ compilers.
         nativeBuildInputs = with pkgs; [
           cmake ninja pkg-config vulkan-tools shaderc glslang spirv-tools
-        ];
+        ] ++ pkgs.lib.optionals isLinux [ vulkanHostRun ];
         # On Darwin, nixpkgs' Vulkan loader already discovers MoltenVK.
         buildInputs = with pkgs; [
           vulkan-headers vulkan-loader glfw glm stb tinyobjloader
@@ -38,6 +49,8 @@
         # Extend layer discovery; keep the host's ICDs and GPU selection intact.
         shellHook = ''
           export VK_ADD_LAYER_PATH="${pkgs.vulkan-validation-layers}/share/vulkan/explicit_layer.d''${VK_ADD_LAYER_PATH:+:$VK_ADD_LAYER_PATH}"
+        '' + pkgs.lib.optionalString isLinux ''
+          export VULKAN_LAB_RUN_LAUNCHER="${vulkanHostRun}/bin/vulkan-host-run"
         '';
       };
     in {

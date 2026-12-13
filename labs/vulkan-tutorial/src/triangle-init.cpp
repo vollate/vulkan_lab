@@ -180,6 +180,7 @@ void HelloTriangleApplication::init_vulkan() {
   create_logical_device();
   create_swap_chain();
   create_image_views();
+  create_graphics_pipeline();
 }
 
 void HelloTriangleApplication::create_instance() {
